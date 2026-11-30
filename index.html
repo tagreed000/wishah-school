@@ -1,1 +1,79 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>وِشاح | مدرسة أم معبد الخزاعية</title><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet"><link rel="stylesheet" href="style.css"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script defer src="app.js"></script></head><body><div id="loginView" class="login-wrap"><section class="login-card"><div class="brand">و</div><p class="eyebrow">مدرسة أم معبد الخزاعية</p><h1>مرحبًا بكِ في <em>وِشاح</em></h1><p class="muted">مساحتكِ التعليمية، حيث ينمو التميّز</p><form id="loginForm"><label>البريد الإلكتروني<input id="email" type="email" required></label><label>كلمة المرور<input id="password" type="password" required></label><button class="primary">تسجيل الدخول</button><p id="loginMsg" class="message"></p></form><small>الدخول لحسابات المدرسة التي تنشئها الإدارة.</small></section></div><div id="appView" class="app hidden"><aside><div class="brand small">و</div><h2>وِشاح</h2><small>مدرسة أم معبد الخزاعية</small><nav><button data-page="home">⌂ الرئيسية</button><button data-page="announcements">▤ لوحة الأخبار</button><button data-page="schedule">▦ جدولي الأسبوعي</button><button data-page="assignments">✎ المهام التعليمية</button><button data-page="profile">♙ ملفي الشخصي</button><button data-page="admin" id="adminNav" class="hidden">⚙ إدارة وِشاح</button></nav><button id="logoutBtn" class="logout">تسجيل الخروج</button></aside><main><header><div><p class="eyebrow">بوابتكِ المدرسية</p><h1 id="greeting">أهلًا بكِ في وِشاح</h1></div><div class="user" id="userName"></div></header><section id="page-home" class="page"><div class="hero"><p>رحلتكِ تبدأ بخطوة</p><h1>كل إنجازٍ صغير<br>يصنع أثرًا كبيرًا.</h1><span>تابعي أخبار المدرسة وجدولك ومهامك من مكان واحد.</span></div><h2>نبض وِشاح</h2><div id="homeNews" class="cards"></div></section><section id="page-announcements" class="page hidden"><h1>لوحة الأخبار</h1><div id="newsList" class="cards"></div></section><section id="page-schedule" class="page hidden"><h1>جدولي الأسبوعي</h1><div id="scheduleList" class="panel">لا يوجد جدول منشور حاليًا.</div></section><section id="page-assignments" class="page hidden"><h1>المهام التعليمية</h1><div id="assignmentList" class="panel">لا توجد مهام متاحة حاليًا.</div></section><section id="page-profile" class="page hidden"><h1>ملفي الشخصي</h1><div class="panel" id="profileInfo"></div></section><section id="page-admin" class="page hidden"><h1>إدارة وِشاح</h1><form id="newsForm" class="panel"><h3>نشر إعلان</h3><label>العنوان<input id="newsTitle" required></label><label>نص الإعلان<textarea id="newsBody" required></textarea></label><button class="primary">نشر الإعلان</button><p id="adminMsg" class="message"></p></form></section><footer>وِشاح · نحو تعلمٍ يترك أثرًا</footer></main></div></body></html>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#1f2340">
+  <title>وِشاح | مدرسة أم معبد الخزاعية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div id="toast" class="toast" role="status"></div>
+  <div id="loginView" class="login-wrap">
+    <div class="login-glow"></div>
+    <section class="login-card">
+      <div class="brand-mark">و</div>
+      <p class="eyebrow">مدرسة أم معبد الخزاعية · سلطنة عُمان</p>
+      <h1>مرحبًا بكِ في <em>وِشاح</em></h1>
+      <p class="muted">مساحتكِ التعليمية، حيث ينمو التميّز</p>
+      <form id="loginForm" novalidate>
+        <label>البريد الإلكتروني<input id="email" type="email" autocomplete="username" required></label>
+        <label>كلمة المرور<input id="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit"><span>تسجيل الدخول</span><span class="spinner hidden"></span></button>
+        <p id="loginMsg" class="message" aria-live="polite"></p>
+      </form>
+      <small>الدخول لحسابات المدرسة التي تنشئها الإدارة.</small>
+    </section>
+  </div>
+
+  <div id="appView" class="app hidden">
+    <aside class="sidebar">
+      <div class="sidebar-brand"><div class="brand-mark small">و</div><div><strong>وِشاح</strong><small>بوابة المدرسة</small></div></div>
+      <div class="school-mini">مدرسة أم معبد الخزاعية</div>
+      <nav id="mainNav" aria-label="التنقل الرئيسي">
+        <button class="nav-btn active" data-page="home"><span>⌂</span>الرئيسية</button>
+        <button class="nav-btn" data-page="announcements"><span>▤</span>الإعلانات</button>
+        <button class="nav-btn" data-page="learning"><span>✎</span>التعلم والواجبات</button>
+        <button class="nav-btn" data-page="schedule"><span>▦</span>الجدول الأسبوعي</button>
+        <button class="nav-btn" data-page="attendance"><span>✓</span>الحضور</button>
+        <button class="nav-btn" data-page="grades"><span>◈</span>الدرجات</button>
+        <button class="nav-btn" data-page="points"><span>✦</span>النقاط والمكافآت</button>
+        <button class="nav-btn" data-page="profile"><span>♙</span>ملفي الشخصي</button>
+        <button class="nav-btn hidden" data-page="admin" id="adminNav"><span>⚙</span>الإدارة</button>
+      </nav>
+      <button id="logoutBtn" class="logout">↩ <span>تسجيل الخروج</span></button>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="mobileMenu" class="icon-btn" aria-label="فتح القائمة">☰</button>
+        <div><p class="eyebrow">بوابتكِ المدرسية</p><h1 id="greeting">أهلًا بكِ في وِشاح</h1></div>
+        <div class="user-chip"><div class="avatar" id="userAvatar">و</div><div><strong id="userName">—</strong><small id="roleLabel">—</small></div></div>
+      </header>
+
+      <section id="page-home" class="page">
+        <div class="hero"><div><p class="eyebrow light">رحلتكِ تبدأ بخطوة</p><h2>كل إنجازٍ صغير<br>يصنع أثرًا كبيرًا.</h2><p>تابعي أخبار المدرسة وواجباتكِ وحضوركِ ونقاطكِ من مكان واحد.</p></div><div class="hero-seal">وِشاح<br><small>أثرٌ يتجدد</small></div></div>
+        <div class="stats-grid"><article class="stat-card"><span class="stat-icon purple">✦</span><div><small>رصيد النقاط</small><strong id="homePoints">—</strong></div></article><article class="stat-card"><span class="stat-icon gold">◈</span><div><small>متوسط الدرجات</small><strong id="homeAverage">—</strong></div></article><article class="stat-card"><span class="stat-icon green">✓</span><div><small>نسبة الحضور</small><strong id="homeAttendance">—</strong></div></article><article class="stat-card"><span class="stat-icon rose">▤</span><div><small>إعلانات جديدة</small><strong id="homeAnnouncements">—</strong></div></article></div>
+        <div class="section-heading"><div><p class="eyebrow">آخر المستجدات</p><h2>نبض وِشاح</h2></div><button class="text-btn" data-page="announcements">عرض الكل ←</button></div>
+        <div id="homeNews" class="cards"></div>
+      </section>
+
+      <section id="page-announcements" class="page hidden"><div class="page-heading"><div><p class="eyebrow">ابقَي على اطلاع</p><h2>الإعلانات والتعاميم</h2></div></div><div id="newsList" class="cards"></div></section>
+      <section id="page-learning" class="page hidden"><div class="page-heading"><div><p class="eyebrow">رحلة التعلم</p><h2>الواجبات والاختبارات</h2></div></div><div id="assignmentList" class="cards"></div></section>
+      <section id="page-schedule" class="page hidden"><div class="page-heading"><div><p class="eyebrow">نظّمي أسبوعكِ</p><h2>الجدول الأسبوعي</h2></div></div><div id="scheduleList" class="schedule-grid"></div></section>
+      <section id="page-attendance" class="page hidden"><div class="page-heading"><div><p class="eyebrow">التزامكِ يصنع الفرق</p><h2>الحضور والغياب</h2></div></div><div id="attendanceSummary" class="summary-panel"></div><div id="attendanceList" class="table-card"></div></section>
+      <section id="page-grades" class="page hidden"><div class="page-heading"><div><p class="eyebrow">ثمرة اجتهادكِ</p><h2>الدرجات والنتائج</h2></div></div><div id="gradesSummary" class="summary-panel"></div><div id="gradesList" class="table-card"></div></section>
+      <section id="page-points" class="page hidden"><div class="page-heading"><div><p class="eyebrow">كل خطوة تُحتسب</p><h2>النقاط والمكافآت</h2></div></div><div class="points-layout"><div class="points-hero"><span>رصيدكِ الحالي</span><strong id="myPoints">—</strong><small>نقطة</small><div class="rank-pill">ترتيبكِ: <b id="myRank">—</b></div></div><div><h3>سجل النقاط</h3><div id="pointsHistory" class="cards compact"></div></div><div><h3>لوحة الترتيب</h3><div id="leaderboard" class="cards compact"></div></div></div></section>
+      <section id="page-profile" class="page hidden"><div class="page-heading"><div><p class="eyebrow">بياناتكِ المدرسية</p><h2>ملفي الشخصي</h2></div></div><div class="profile-layout"><div id="profileCard" class="profile-card"></div><form id="profileForm" class="form-card"><h3>تحديث البيانات المسموح بها</h3><label>رقم الهاتف<input id="profilePhone" type="tel" inputmode="tel"></label><label>رابط الصورة<input id="profilePhoto" type="url" placeholder="https://..."></label><button class="primary" type="submit">حفظ التغييرات</button><p id="profileMsg" class="message"></p></form></div></section>
+      <section id="page-admin" class="page hidden"><div class="page-heading"><div><p class="eyebrow">مركز التحكم</p><h2>إدارة وِشاح</h2></div></div><div class="admin-grid"><form id="newsForm" class="form-card"><h3>نشر إعلان جديد</h3><label>العنوان<input id="newsTitle" required></label><label>نص الإعلان<textarea id="newsBody" required></textarea></label><button class="primary" type="submit">نشر الإعلان</button><p id="adminMsg" class="message"></p></form><div class="form-card"><h3>حالة النظام</h3><div class="health-row"><span>Supabase</span><b class="ok-dot">متصل</b></div><div class="health-row"><span>الدور الحالي</span><b id="adminRole">—</b></div><div class="health-row"><span>السجلات المعروضة</span><b id="adminRecordCount">—</b></div><p class="hint">تظهر وحدات الإدارة المتقدمة بعد تطبيق ملف الترحيل ومطابقة مخطط قاعدة البيانات.</p></div></div><div class="section-heading"><div><p class="eyebrow">محتوى منشور</p><h2>إدارة الإعلانات</h2></div></div><div id="adminNewsList" class="cards"></div></section>
+      <footer>وِشاح · نحو تعلّمٍ يترك أثرًا <span>١٤٤٧هـ · سلطنة عُمان</span></footer>
+    </main>
+  </div>
+</body>
+</html>
