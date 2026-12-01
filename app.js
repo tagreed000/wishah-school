@@ -24,11 +24,32 @@ function animateNumber(id, value, suffix = '') {
   requestAnimationFrame(tick);
 }
 
+function syncSidebarState(open) {
+  const sidebar = $('sidebar'); const toggle = $('mobileMenu'); const backdrop = $('sidebarBackdrop');
+  if (!sidebar || !toggle) return;
+  sidebar.classList.toggle('open', open); backdrop?.classList.toggle('visible', open);
+  toggle.classList.toggle('is-open', open); toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? 'إغلاق القائمة' : 'فتح القائمة');
+  const icon = toggle.querySelector('span'); if (icon) icon.textContent = open ? '✕' : '☰';
+}
+
+function toggleSidebar() {
+  const sidebar = $('sidebar');
+  if (window.matchMedia('(min-width: 701px)').matches) {
+    document.body.classList.toggle('sidebar-collapsed');
+    const collapsed = document.body.classList.contains('sidebar-collapsed');
+    $('mobileMenu')?.classList.toggle('is-open', !collapsed);
+    const icon = $('mobileMenu')?.querySelector('span'); if (icon) icon.textContent = collapsed ? '☰' : '✕';
+    return;
+  }
+  syncSidebarState(!sidebar?.classList.contains('open'));
+}
+
 function showPage(page) {
   document.querySelectorAll('.page').forEach(el => el.classList.add('hidden'));
   $(`page-${page}`)?.classList.remove('hidden');
   document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.page === page));
-  $('sidebar')?.classList.remove('open');
+  syncSidebarState(false);
   if (page === 'home') loadHome();
   if (page === 'announcements' || page === 'admin') renderAnnouncements();
   if (page === 'learning') loadAssignments();
@@ -220,7 +241,14 @@ $('loginForm').onsubmit = async e => {
   await enter(user);
 };
 $('logoutBtn').onclick = async () => { await db?.auth.signOut(); location.reload(); };
-$('mobileMenu').onclick = () => document.querySelector('.sidebar').classList.toggle('open');
+$('mobileMenu').onclick = toggleSidebar;
+$('sidebarBackdrop').onclick = () => syncSidebarState(false);
+document.addEventListener('click', event => {
+  const sidebar = $('sidebar'); const toggle = $('mobileMenu');
+  if (!sidebar?.classList.contains('open') || sidebar.contains(event.target) || toggle?.contains(event.target)) return;
+  syncSidebarState(false);
+});
+window.addEventListener('resize', () => { if (window.matchMedia('(min-width: 701px)').matches) syncSidebarState(false); });
 document.querySelectorAll('[data-page]').forEach(btn => btn.onclick = () => showPage(btn.dataset.page));
 $('newsForm').onsubmit = async e => { e.preventDefault(); if (!canAdmin()) return say('adminMsg','غير مصرح.'); const title=$('newsTitle').value.trim(), content=$('newsBody').value.trim(); if (!title || !content) return say('adminMsg','أكملي العنوان والمحتوى.'); const r=await db.from('announcements').insert({title,content}); if(r.error) return say('adminMsg','تعذر النشر: '+r.error.message); say('adminMsg','تم نشر الإعلان بنجاح.',true); e.target.reset(); toast('تم نشر الإعلان'); await loadHome(); renderAnnouncements(); };
 $('profileForm').onsubmit = async e => { e.preventDefault(); const phone=$('profilePhone').value.trim(), photo_url=$('profilePhoto').value.trim(); const r=await db.rpc('wishah_update_my_profile',{p_phone:phone,p_photo_url:photo_url}); if(r.error) return say('profileMsg','تعذر حفظ التغييرات: '+r.error.message); profile.phone=phone; profile.photo_url=photo_url; renderProfile(); say('profileMsg','تم حفظ التغييرات بنجاح.',true); toast('تم تحديث الملف الشخصي'); };

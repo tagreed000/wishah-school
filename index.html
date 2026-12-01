@@ -33,7 +33,7 @@
   </div>
 
   <div id="appView" class="app hidden">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="sidebar-brand"><div class="brand-mark small">و</div><div><strong>وِشاح</strong><small>بوابة المدرسة</small></div></div>
       <div class="school-mini">مدرسة أم معبد الخزاعية</div>
       <nav id="mainNav" aria-label="التنقل الرئيسي">
@@ -55,10 +55,11 @@
       </nav>
       <button id="logoutBtn" class="logout">↩ <span>تسجيل الخروج</span></button>
     </aside>
+    <button id="sidebarBackdrop" class="sidebar-backdrop" aria-label="إغلاق القائمة"></button>
 
     <main class="main">
       <header class="topbar">
-        <button id="mobileMenu" class="icon-btn" aria-label="فتح القائمة">☰</button>
+        <button id="mobileMenu" class="icon-btn menu-toggle" aria-label="فتح القائمة" aria-expanded="false"><span aria-hidden="true">☰</span></button>
         <div><p class="eyebrow">بوابتكِ المدرسية</p><h1 id="greeting">أهلًا بكِ في وِشاح</h1></div>
         <div class="user-chip"><div class="avatar" id="userAvatar">و</div><div><strong id="userName">—</strong><small id="roleLabel">—</small></div></div>
       </header>
