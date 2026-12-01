@@ -432,6 +432,7 @@ async function accountAdminRequest(body) {
   try {
     const response = await fetch(accountAdminUrl, { method:'POST', headers:{'Content-Type':'application/json', apikey:C.supabaseAnonKey, Authorization:`Bearer ${session.access_token}`}, body:JSON.stringify(body) });
     const payload = await response.json().catch(() => ({}));
+    if (response.status === 404) return { error:{ message:'خدمة إدارة الحسابات غير منشورة في Supabase بعد. انشري وظيفة account-admin بالاسم نفسه ثم حاولي مرة أخرى.' } };
     return response.ok ? payload : { error:{ message:payload.error || 'تعذر تنفيذ العملية.' } };
   } catch { return { error:{ message:'تعذر الاتصال بخدمة إدارة الحسابات.' } }; }
 }
