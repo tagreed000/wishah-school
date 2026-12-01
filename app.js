@@ -27,6 +27,12 @@ function showPage(page) {
   if (page === 'attendance') loadAttendance();
   if (page === 'grades') loadGrades();
   if (page === 'points') loadPoints();
+  if (page === 'achievements') loadAchievements();
+  if (page === 'challenges') loadChallenges();
+  if (page === 'portfolio') loadPortfolio();
+  if (page === 'mood') loadMood();
+  if (page === 'suggestions') loadSuggestions();
+  if (page === 'lostfound') loadLostFound();
 }
 
 function article(item) {
@@ -113,6 +119,51 @@ async function loadPoints(silent = false) {
   const mine = rows.findIndex(x => x.student_id === sessionUser.id); $('myRank').textContent = mine < 0 ? '—' : mine + 1;
 }
 
+function featureUnavailable(target, text = 'هذه الوحدة تحتاج تفعيل مخططها من Supabase قبل عرض البيانات.') {
+  $(target).innerHTML = empty(text);
+}
+
+async function loadAchievements() {
+  const target = $('achievementsList');
+  const result = await db.from('wishah_student_achievements').select('awarded_at,note,wishah_achievements(title,description,icon,points)').eq('student_id', sessionUser.id).order('awarded_at', { ascending: false });
+  if (result.error) return featureUnavailable('achievementsList');
+  target.innerHTML = (result.data || []).map(x => `<article class="news-card"><h3>${esc(x.wishah_achievements?.icon || '★')} ${esc(x.wishah_achievements?.title || 'إنجاز')}</h3><p>${esc(x.wishah_achievements?.description || x.note || '')}</p><div class="meta">${esc(x.wishah_achievements?.points || 0)} نقطة · ${formatDate(x.awarded_at)}</div></article>`).join('') || empty('لم تُسجّل أوسمة بعد');
+}
+
+async function loadChallenges() {
+  const target = $('challengesList');
+  const result = await db.from('wishah_challenges').select('title,description,starts_on,ends_on,points').eq('is_active', true).order('starts_on', { ascending: true });
+  if (result.error) return featureUnavailable('challengesList');
+  target.innerHTML = (result.data || []).map(x => `<article class="news-card"><h3>${esc(x.title)}</h3><p>${esc(x.description || '')}</p><div class="meta">${formatDate(x.starts_on)} — ${formatDate(x.ends_on)} · ${esc(x.points)} نقطة</div></article>`).join('') || empty('لا توجد تحديات نشطة الآن');
+}
+
+async function loadPortfolio() {
+  const target = $('portfolioList');
+  const result = await db.from('wishah_portfolio_items').select('title,description,media_url,category,status,created_at').eq('student_id', sessionUser.id).order('created_at', { ascending: false });
+  if (result.error) return featureUnavailable('portfolioList');
+  target.innerHTML = (result.data || []).map(x => `<article><h3>${esc(x.title)}</h3><p>${esc(x.description || '')}</p><div class="meta">${esc(x.category)} · ${x.status === 'approved' ? 'معتمد' : x.status === 'rejected' ? 'يحتاج تعديلًا' : 'قيد المراجعة'}</div>${x.media_url ? `<a class="text-btn" href="${esc(x.media_url)}" target="_blank" rel="noopener">فتح العمل</a>` : ''}</article>`).join('') || empty('لم تضيفي أعمالًا بعد');
+}
+
+async function loadMood() {
+  const result = await db.from('wishah_student_moods').select('mood,mood_date,private_note').eq('student_id', sessionUser.id).order('mood_date', { ascending: false }).limit(1).maybeSingle();
+  if (result.error) return say('moodMsg', 'تحتاج هذه الوحدة تفعيل جدول الخصوصية في Supabase.');
+  if (result.data) { const input = document.querySelector(`[name="mood"][value="${CSS.escape(result.data.mood)}"]`); if (input) input.checked = true; $('moodNote').value = result.data.private_note || ''; }
+}
+
+async function loadSuggestions() {
+  const target = $('suggestionsList');
+  const result = await db.from('wishah_suggestions').select('title,content,status,response,created_at').eq('student_id', sessionUser.id).order('created_at', { ascending: false });
+  if (result.error) return featureUnavailable('suggestionsList');
+  target.innerHTML = (result.data || []).map(x => `<article><h3>${esc(x.title)}</h3><p>${esc(x.content)}</p><div class="meta">${x.status === 'resolved' ? 'تمت المعالجة' : x.status === 'in_progress' ? 'قيد المتابعة' : 'جديدة'} · ${formatDate(x.created_at)}</div>${x.response ? `<p class="hint">رد الإدارة: ${esc(x.response)}</p>` : ''}</article>`).join('') || empty('لم ترسلي اقتراحات بعد');
+}
+
+async function loadLostFound() {
+  const target = $('lostFoundList');
+  const result = await db.from('wishah_lost_found').select('kind,title,description,location,status,created_at').order('created_at', { ascending: false }).limit(50);
+  if (result.error) return featureUnavailable('lostFoundList');
+  target.innerHTML = (result.data || []).map(x => `<article><h3>${x.kind === 'lost' ? 'مفقود' : 'معثور عليه'}: ${esc(x.title)}</h3><p>${esc(x.description || '')}</p><div class="meta">${esc(x.location || 'الموقع غير محدد')} · ${x.status === 'open' ? 'مفتوح' : 'مغلق'} · ${formatDate(x.created_at)}</div></article>`).join('') || empty('لا توجد بلاغات منشورة');
+}
+
 function renderProfile() {
   const src = profile.photo_url || ''; $('profileCard').innerHTML = `<img class="profile-avatar" src="${esc(src || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2290%22 height=%2290%22%3E%3Crect width=%2290%22 height=%2290%22 rx=%2225%22 fill=%22%23eeeafa%22/%3E%3Ctext x=%2245%22 y=%2258%22 text-anchor=%22middle%22 font-size=%2240%22 fill=%22%236e5a9c%22%3Eو%3C/text%3E%3C/svg%3E') }" alt="صورة الملف"><div><h3>${esc(profile.full_name || '—')}</h3><div class="profile-detail"><div><span>الرقم المدرسي</span><b>${esc(profile.student_number || 'غير مسجل')}</b></div><div><span>الدور</span><b>${roleName(profile.role)}</b></div><div><span>الصف</span><b>${esc(profile.class_id || 'غير محدد')}</b></div><div><span>الشعبة</span><b>${esc(profile.section || 'غير محددة')}</b></div></div></div>`;
   $('profilePhone').value = profile.phone || ''; $('profilePhoto').value = profile.photo_url || '';
@@ -160,5 +211,9 @@ $('mobileMenu').onclick = () => document.querySelector('.sidebar').classList.tog
 document.querySelectorAll('[data-page]').forEach(btn => btn.onclick = () => showPage(btn.dataset.page));
 $('newsForm').onsubmit = async e => { e.preventDefault(); if (!canAdmin()) return say('adminMsg','غير مصرح.'); const title=$('newsTitle').value.trim(), content=$('newsBody').value.trim(); if (!title || !content) return say('adminMsg','أكملي العنوان والمحتوى.'); const r=await db.from('announcements').insert({title,content}); if(r.error) return say('adminMsg','تعذر النشر: '+r.error.message); say('adminMsg','تم نشر الإعلان بنجاح.',true); e.target.reset(); toast('تم نشر الإعلان'); await loadHome(); renderAnnouncements(); };
 $('profileForm').onsubmit = async e => { e.preventDefault(); const phone=$('profilePhone').value.trim(), photo_url=$('profilePhoto').value.trim(); const r=await db.rpc('wishah_update_my_profile',{p_phone:phone,p_photo_url:photo_url}); if(r.error) return say('profileMsg','تعذر حفظ التغييرات: '+r.error.message); profile.phone=phone; profile.photo_url=photo_url; renderProfile(); say('profileMsg','تم حفظ التغييرات بنجاح.',true); toast('تم تحديث الملف الشخصي'); };
+$('portfolioForm').onsubmit = async e => { e.preventDefault(); const title=$('portfolioTitle').value.trim(), description=$('portfolioDescription').value.trim(), media_url=$('portfolioUrl').value.trim(); const r=await db.from('wishah_portfolio_items').insert({student_id:sessionUser.id,title,description,media_url}); if(r.error) return say('portfolioMsg','لم يتم الحفظ. قد تحتاج الوحدة تفعيل SQL أولًا.'); e.target.reset(); say('portfolioMsg','تم إرسال العمل للمراجعة.',true); await loadPortfolio(); };
+$('moodForm').onsubmit = async e => { e.preventDefault(); const mood=document.querySelector('[name="mood"]:checked')?.value, private_note=$('moodNote').value.trim(); if(!mood) return say('moodMsg','اختاري شعوركِ أولًا.'); const r=await db.from('wishah_student_moods').upsert({student_id:sessionUser.id,mood,private_note,mood_date:new Date().toISOString().slice(0,10)},{onConflict:'student_id,mood_date'}); if(r.error) return say('moodMsg','لم يتم الحفظ. قد تحتاج الوحدة تفعيل SQL أولًا.'); say('moodMsg','حُفظ شعوركِ اليوم بخصوصية.',true); };
+$('suggestionForm').onsubmit = async e => { e.preventDefault(); const title=$('suggestionTitle').value.trim(), content=$('suggestionContent').value.trim(); const r=await db.from('wishah_suggestions').insert({student_id:sessionUser.id,title,content}); if(r.error) return say('suggestionMsg','لم يتم الإرسال. قد تحتاج الوحدة تفعيل SQL أولًا.'); e.target.reset(); say('suggestionMsg','تم إرسال رسالتكِ للإدارة.',true); await loadSuggestions(); };
+$('lostFoundForm').onsubmit = async e => { e.preventDefault(); const kind=$('lostFoundKind').value, title=$('lostFoundTitle').value.trim(), description=$('lostFoundDescription').value.trim(), location=$('lostFoundLocation').value.trim(); const r=await db.from('wishah_lost_found').insert({reported_by:sessionUser.id,kind,title,description,location}); if(r.error) return say('lostFoundMsg','لم يتم الإبلاغ. قد تحتاج الوحدة تفعيل SQL أولًا.'); e.target.reset(); say('lostFoundMsg','تم إرسال البلاغ.',true); await loadLostFound(); };
 
 if (!ready) say('loginMsg','إعدادات Supabase غير مكتملة في config.js.'); else db.auth.getSession().then(({data}) => data.session && enter(data.session.user));
