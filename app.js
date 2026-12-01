@@ -14,6 +14,15 @@ function empty(text) { return `<div class="empty"><strong>${esc(text)}</strong><
 function formatDate(value) { if (!value) return ''; try { return new Intl.DateTimeFormat('ar-OM',{dateStyle:'medium'}).format(new Date(value)); } catch { return ''; } }
 function roleName(role) { return ({admin:'الإدارة',teacher:'المعلمة',student:'الطالبة'})[role] || role || 'مستخدمة'; }
 function canAdmin() { return profile?.role === 'admin'; }
+function animateNumber(id, value, suffix = '') {
+  const el = $(id); if (!el) return;
+  const target = Number(value);
+  if (!Number.isFinite(target)) { el.textContent = value ?? '—'; return; }
+  const start = Number(el.dataset.number || 0); const duration = 650; const started = performance.now();
+  el.dataset.number = target;
+  const tick = now => { const progress = Math.min((now - started) / duration, 1); const eased = 1 - Math.pow(1 - progress, 3); el.textContent = `${Math.round(start + (target - start) * eased)}${suffix}`; if (progress < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
 
 function showPage(page) {
   document.querySelectorAll('.page').forEach(el => el.classList.add('hidden'));
@@ -51,7 +60,11 @@ async function enter(user) {
   $('adminNav').classList.toggle('hidden', !canAdmin());
   $('adminRole').textContent = roleName(profile.role);
   const initial = (profile.full_name || 'و').trim().charAt(0) || 'و';
-  $('userAvatar').textContent = initial;
+  $('userAvatar').textContent = '';
+  if (profile.photo_url) {
+    const image = document.createElement('img'); image.src = profile.photo_url; image.alt = `صورة ${profile.full_name || 'الطالبة'}`; image.onerror = () => { $('userAvatar').textContent = initial; };
+    $('userAvatar').appendChild(image);
+  } else $('userAvatar').textContent = initial;
   renderProfile();
   await loadHome();
 }
@@ -60,7 +73,7 @@ async function loadHome() {
   const r = await db.from('announcements').select('id,title,content,created_at').order('created_at',{ascending:false}).limit(20);
   announcements = r.data || [];
   $('homeNews').innerHTML = announcements.slice(0,3).map(article).join('') || empty('لا توجد إعلانات منشورة بعد');
-  $('homeAnnouncements').textContent = announcements.length;
+  animateNumber('homeAnnouncements', announcements.length);
   $('adminRecordCount').textContent = announcements.length;
   await Promise.all([loadPoints(true), loadGrades(true), loadAttendance(true)]);
 }
@@ -91,7 +104,7 @@ async function loadAttendance(silent = false) {
   const result = await db.from('wishah_attendance').select('attendance_date,status,note').eq('student_id',sessionUser.id).order('attendance_date',{ascending:false}).limit(60);
   if (result.error) { if (!silent) $('attendanceList').innerHTML = empty('لم يتم تفعيل سجل الحضور بعد'); return; }
   const rows = result.data || []; const present = rows.filter(x => x.status === 'present').length; const late = rows.filter(x => x.status === 'late').length; const rate = rows.length ? Math.round((present / rows.length) * 100) : 0;
-  $('homeAttendance').textContent = rows.length ? `${rate}%` : '—';
+  if (rows.length) animateNumber('homeAttendance', rate, '%'); else $('homeAttendance').textContent = '—';
   if (silent) return;
   $('attendanceSummary').innerHTML = `<div class="summary-item"><small>إجمالي الأيام</small><strong>${rows.length}</strong></div><div class="summary-item"><small>حضور</small><strong>${present}</strong></div><div class="summary-item"><small>تأخر</small><strong>${late}</strong></div><div class="summary-item"><small>النسبة</small><strong>${rows.length ? rate + '%' : '—'}</strong></div>`;
   $('attendanceList').innerHTML = rows.length ? `<table class="data-table"><thead><tr><th>التاريخ</th><th>الحالة</th><th>ملاحظة</th></tr></thead><tbody>${rows.map(x => `<tr><td>${formatDate(x.attendance_date)}</td><td><span class="status ${esc(x.status)}">${x.status === 'present' ? 'حاضرة' : x.status === 'late' ? 'متأخرة' : 'غائبة'}</span></td><td>${esc(x.note || '—')}</td></tr>`).join('')}</tbody></table>` : empty('لا يوجد سجل حضور بعد');
@@ -101,7 +114,7 @@ async function loadGrades(silent = false) {
   const result = await db.from('wishah_grades').select('score,max_score,assessment_name,subject_name,created_at').eq('student_id',sessionUser.id).order('created_at',{ascending:false}).limit(80);
   if (result.error) { if (!silent) $('gradesList').innerHTML = empty('لم يتم تفعيل سجل الدرجات بعد'); return; }
   const rows = result.data || []; const avg = rows.length ? Math.round(rows.reduce((sum,x) => sum + (Number(x.score) / Math.max(Number(x.max_score) || 100,1)) * 100,0) / rows.length) : 0;
-  $('homeAverage').textContent = rows.length ? `${avg}%` : '—';
+  if (rows.length) animateNumber('homeAverage', avg, '%'); else $('homeAverage').textContent = '—';
   if (silent) return;
   $('gradesSummary').innerHTML = `<div class="summary-item"><small>عدد التقييمات</small><strong>${rows.length}</strong></div><div class="summary-item"><small>المتوسط</small><strong>${rows.length ? avg + '%' : '—'}</strong></div>`;
   $('gradesList').innerHTML = rows.length ? `<table class="data-table"><thead><tr><th>التقييم</th><th>المادة</th><th>النتيجة</th><th>التاريخ</th></tr></thead><tbody>${rows.map(x => `<tr><td>${esc(x.assessment_name)}</td><td>${esc(x.subject_name || '—')}</td><td><b>${esc(x.score)} / ${esc(x.max_score)}</b></td><td>${formatDate(x.created_at)}</td></tr>`).join('')}</tbody></table>` : empty('لا توجد درجات منشورة بعد');
@@ -109,7 +122,7 @@ async function loadGrades(silent = false) {
 
 async function loadPoints(silent = false) {
   const balance = await db.rpc('wishah_my_points_balance');
-  if (!balance.error) { $('myPoints').textContent = balance.data ?? 0; $('homePoints').textContent = balance.data ?? 0; }
+  if (!balance.error) { animateNumber('myPoints', balance.data ?? 0); animateNumber('homePoints', balance.data ?? 0); }
   const history = await db.from('wishah_points_ledger').select('points,reason,created_at').eq('student_id',sessionUser.id).order('created_at',{ascending:false}).limit(30);
   const board = await db.rpc('wishah_points_leaderboard');
   if (silent) return;
