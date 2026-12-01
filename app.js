@@ -53,6 +53,7 @@ function showPage(page) {
   if (page === 'home') loadHome();
   if (page === 'announcements' || page === 'admin') renderAnnouncements();
   if (page === 'learning') loadAssignments();
+  if (page === 'lab') loadLearningLab();
   if (page === 'schedule') loadSchedule();
   if (page === 'attendance') loadAttendance();
   if (page === 'grades') loadGrades();
@@ -268,3 +269,85 @@ $('suggestionForm').onsubmit = async e => { e.preventDefault(); const title=$('s
 $('lostFoundForm').onsubmit = async e => { e.preventDefault(); const kind=$('lostFoundKind').value, title=$('lostFoundTitle').value.trim(), description=$('lostFoundDescription').value.trim(), location=$('lostFoundLocation').value.trim(); const r=await db.from('wishah_lost_found').insert({reported_by:sessionUser.id,kind,title,description,location}); if(r.error) return say('lostFoundMsg','لم يتم الإبلاغ. قد تحتاج الوحدة تفعيل SQL أولًا.'); e.target.reset(); say('lostFoundMsg','تم إرسال البلاغ.',true); await loadLostFound(); };
 
 if (!ready) say('loginMsg','إعدادات Supabase غير مكتملة في config.js.'); else db.auth.getSession().then(({data}) => data.session && enter(data.session.user));
+
+
+/* مختبر التعلم: أدوات شخصية حقيقية تحفظ في متصفح الحساب الحالي دون اختلاق بيانات مدرسية */
+let labState = null;
+let labReviewIndex = 0;
+let labReviewFlipped = false;
+let quizActive = null;
+let memoryOpen = [];
+let memoryMatched = [];
+let memoryLocked = false;
+
+function labDefaults() { return { summaries: [], flashcards: [], quizzes: [], mindmaps: [], stats: { reviews: 0, correct: 0, games: 0 } }; }
+function labId() { return crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+function labStorageKey() { return `wishah-learning-lab:${sessionUser?.id || 'local'}`; }
+function getLabState() { try { return JSON.parse(localStorage.getItem(labStorageKey())) || labDefaults(); } catch { return labDefaults(); } }
+function saveLabState() { localStorage.setItem(labStorageKey(), JSON.stringify(labState)); renderLabProgress(); }
+function labCountText(count, one, many = one) { return `${count} ${count === 1 ? one : many}`; }
+function labEmpty(text, hint) { return `<div class="lab-empty"><span>✦</span><b>${esc(text)}</b><small>${esc(hint)}</small></div>`; }
+function labActivityCount() { return labState.summaries.length + labState.flashcards.length + labState.quizzes.length + labState.mindmaps.length; }
+function renderLabProgress() {
+  if (!labState) return;
+  const activity = labActivityCount(); const completed = labState.stats.reviews + labState.stats.correct + labState.stats.games;
+  const percent = Math.min(100, Math.round((activity * 8 + completed * 6)));
+  $('labProgressPercent').textContent = `${percent}%`; $('labActivityCount').textContent = activity;
+  $('summaryCount').textContent = labCountText(labState.summaries.length, 'ملخص');
+  $('flashcardCount').textContent = labCountText(labState.flashcards.length, 'بطاقة');
+  $('quizCount').textContent = labCountText(labState.quizzes.length, 'اختبار');
+  $('mindmapCount').textContent = labCountText(labState.mindmaps.length, 'خريطة');
+  const badges = [];
+  if (labState.summaries.length) badges.push(['▤','صانعة ملخصات']);
+  if (labState.flashcards.length) badges.push(['◈','مراجِعة نشيطة']);
+  if (labState.stats.correct >= 3) badges.push(['✓','متقنة للاختبار']);
+  if (labState.mindmaps.length) badges.push(['✧','مرتبة للأفكار']);
+  if (labState.stats.games) badges.push(['⚡','محبة للتحدي']);
+  $('labAchievements').innerHTML = badges.length ? badges.map(x => `<span class="lab-badge"><i>${x[0]}</i>${x[1]}</span>`).join('') : '<span class="lab-badge muted-badge">ابدئي أول نشاط لتحصلي على إنجازكِ الأول</span>';
+}
+function renderSummaries() {
+  $('summaryList').innerHTML = labState.summaries.length ? labState.summaries.map(x => `<article class="lab-summary-card tone-${esc(x.tone)}"><button class="lab-delete" data-delete-summary="${esc(x.id)}" aria-label="حذف الملخص">×</button><span class="summary-mark">✦</span><h4>${esc(x.title)}</h4><p>${esc(x.body)}</p><small>${formatDate(x.createdAt)}</small></article>`).join('') : labEmpty('لا توجد ملخصات بعد', 'اكتبي أول ملخص لدرس تراجعينه اليوم.');
+  document.querySelectorAll('[data-delete-summary]').forEach(btn => btn.onclick = () => { labState.summaries = labState.summaries.filter(x => x.id !== btn.dataset.deleteSummary); saveLabState(); renderSummaries(); });
+}
+function renderFlashcards() {
+  const card = labState.flashcards[labReviewIndex % Math.max(labState.flashcards.length, 1)];
+  $('flashcardReview').innerHTML = card ? `<button class="flashcard-face ${labReviewFlipped ? 'flipped' : ''}" id="flashcardFlip"><span class="flashcard-label">${labReviewFlipped ? 'الإجابة' : 'السؤال'}</span><strong>${esc(labReviewFlipped ? card.back : card.front)}</strong><small>اضغطي للقلب · ${labReviewIndex + 1} من ${labState.flashcards.length}</small></button><div class="flashcard-actions"><button class="secondary-btn" id="flashcardAgain">أحتاج مراجعة</button><button class="primary" id="flashcardKnow">أتذكرها</button></div>` : labEmpty('أضيفي بطاقاتكِ أولًا', 'ستظهر هنا بطاقة للمراجعة النشطة.');
+  $('flashcardList').innerHTML = labState.flashcards.length ? labState.flashcards.map(x => `<article class="mini-study-card"><b>${esc(x.front)}</b><small>${esc(x.back)}</small><button class="lab-delete" data-delete-card="${esc(x.id)}" aria-label="حذف البطاقة">×</button></article>`).join('') : '';
+  $('flashcardFlip')?.addEventListener('click', () => { labReviewFlipped = !labReviewFlipped; renderFlashcards(); });
+  $('flashcardAgain')?.addEventListener('click', () => { labState.stats.reviews++; labReviewIndex++; labReviewFlipped = false; saveLabState(); renderFlashcards(); });
+  $('flashcardKnow')?.addEventListener('click', () => { labState.stats.reviews++; labState.stats.correct++; labReviewIndex++; labReviewFlipped = false; saveLabState(); renderFlashcards(); });
+  document.querySelectorAll('[data-delete-card]').forEach(btn => btn.onclick = () => { labState.flashcards = labState.flashcards.filter(x => x.id !== btn.dataset.deleteCard); labReviewIndex = 0; saveLabState(); renderFlashcards(); });
+}
+function renderQuizzes() {
+  $('quizList').innerHTML = labState.quizzes.length ? labState.quizzes.map((x,i) => `<article class="mini-study-card"><b>${esc(x.question)}</b><small>${x.options.length} خيارات · سؤال ${i + 1}</small><button class="secondary-btn" data-start-quiz="${esc(x.id)}">ابدئي الاختبار</button></article>`).join('') : labEmpty('ابني اختباركِ الأول', 'أضيفي سؤالًا واحدًا على الأقل ثم اختبري فهمكِ.');
+  document.querySelectorAll('[data-start-quiz]').forEach(btn => btn.onclick = () => { quizActive = labState.quizzes.find(x => x.id === btn.dataset.startQuiz); renderQuizPlay(); });
+}
+function renderQuizPlay() {
+  if (!quizActive) { $('quizPlay').innerHTML = ''; return; }
+  $('quizPlay').innerHTML = `<div class="quiz-card"><span class="quiz-kicker">اختبار قصير</span><h4>${esc(quizActive.question)}</h4><div class="quiz-options">${quizActive.options.map((x,i) => `<button data-answer-index="${i}">${esc(x)}</button>`).join('')}</div><p id="quizFeedback" class="message"></p></div>`;
+  document.querySelectorAll('[data-answer-index]').forEach(btn => btn.onclick = () => { const correct = Number(btn.dataset.answerIndex) === quizActive.correct; document.querySelectorAll('[data-answer-index]').forEach(x => x.disabled = true); btn.classList.add(correct ? 'answer-correct' : 'answer-wrong'); const feedback = $('quizFeedback'); if (correct) { labState.stats.correct++; if (feedback) { feedback.textContent = 'إجابة صحيحة، أحسنتِ!'; feedback.classList.add('good'); } } else { if (feedback) feedback.textContent = `الإجابة الصحيحة: ${quizActive.options[quizActive.correct]}`; } saveLabState(); });
+}
+function renderMindmaps() {
+  $('mindmapList').innerHTML = labState.mindmaps.length ? labState.mindmaps.map(x => `<article class="mindmap-card"><button class="lab-delete" data-delete-map="${esc(x.id)}" aria-label="حذف الخريطة">×</button><div class="mindmap-root">${esc(x.title)}</div><div class="mindmap-branches">${x.branches.map(b => `<span>${esc(b)}</span>`).join('')}</div></article>`).join('') : labEmpty('لا توجد خرائط بعد', 'اربطي أفكار الدرس في خريطة واحدة واضحة.');
+  document.querySelectorAll('[data-delete-map]').forEach(btn => btn.onclick = () => { labState.mindmaps = labState.mindmaps.filter(x => x.id !== btn.dataset.deleteMap); saveLabState(); renderMindmaps(); });
+}
+function renderMemoryGame() {
+  const source = labState.flashcards.slice(0, 4);
+  $('gameScore').textContent = `النقاط: ${labState.stats.games}`;
+  if (source.length < 2) { $('memoryGame').innerHTML = labEmpty('أضيفي بطاقتين على الأقل', 'تحتاج اللعبة إلى بطاقاتكِ الحقيقية للمطابقة بين السؤال والإجابة.'); return; }
+  const tiles = source.flatMap(x => [{id:`${x.id}-f`,pair:x.id,text:x.front},{id:`${x.id}-b`,pair:x.id,text:x.back}]).sort((a,b) => a.id.localeCompare(b.id));
+  $('memoryGame').innerHTML = `<p class="game-hint">طابقي كل سؤال مع إجابته. الأزواج المستخدمة: ${source.length}</p><div class="memory-grid">${tiles.map(x => `<button class="memory-tile ${memoryMatched.includes(x.pair) ? 'matched' : ''}" data-memory-tile="${x.id}" data-memory-pair="${x.pair}">${memoryOpen.includes(x.id) || memoryMatched.includes(x.pair) ? esc(x.text) : '?'}</button>`).join('')}</div><button class="secondary-btn" id="resetMemory">إعادة اللعبة</button>`;
+  document.querySelectorAll('[data-memory-tile]').forEach(btn => btn.onclick = () => { if (memoryLocked || memoryMatched.includes(btn.dataset.memoryPair) || memoryOpen.includes(btn.dataset.memoryTile)) return; memoryOpen.push(btn.dataset.memoryTile); renderMemoryGame(); if (memoryOpen.length === 2) { const chosen = [...document.querySelectorAll('[data-memory-tile]')].filter(x => memoryOpen.includes(x.dataset.memoryTile)); if (chosen[0].dataset.memoryPair === chosen[1].dataset.memoryPair) { memoryMatched.push(chosen[0].dataset.memoryPair); memoryOpen = []; labState.stats.games += 1; saveLabState(); renderMemoryGame(); } else { memoryLocked = true; setTimeout(() => { memoryOpen = []; memoryLocked = false; renderMemoryGame(); }, 800); } } });
+  $('resetMemory').onclick = () => { memoryOpen = []; memoryMatched = []; memoryLocked = false; renderMemoryGame(); };
+}
+function bindLabForms() {
+  if (window.labFormsBound) return; window.labFormsBound = true;
+  document.querySelectorAll('[data-lab-tab]').forEach(btn => btn.onclick = () => showLabTab(btn.dataset.labTab));
+  document.querySelectorAll('[data-lab-jump]').forEach(btn => btn.onclick = () => showLabTab(btn.dataset.labJump));
+  $('summaryForm').onsubmit = e => { e.preventDefault(); labState.summaries.unshift({id:labId(),title:$('summaryTitle').value.trim(),body:$('summaryBody').value.trim(),tone:$('summaryTone').value,createdAt:new Date().toISOString()}); e.target.reset(); say('summaryMsg','تم حفظ ملخصكِ.',true); saveLabState(); renderSummaries(); };
+  $('flashcardForm').onsubmit = e => { e.preventDefault(); labState.flashcards.push({id:labId(),front:$('flashcardFront').value.trim(),back:$('flashcardBack').value.trim()}); e.target.reset(); say('flashcardMsg','تمت إضافة البطاقة.',true); saveLabState(); renderFlashcards(); };
+  $('quizForm').onsubmit = e => { e.preventDefault(); const options=$('quizOptions').value.split(',').map(x=>x.trim()).filter(Boolean).slice(0,4); const correct=Number($('quizCorrect').value)-1; if(options.length<2 || correct<0 || correct>=options.length) return say('quizMsg','أضيفي خيارين على الأقل واختاري رقم إجابة صحيح.'); labState.quizzes.push({id:labId(),question:$('quizQuestion').value.trim(),options,correct}); e.target.reset(); say('quizMsg','تم حفظ السؤال.',true); saveLabState(); renderQuizzes(); };
+  $('mindmapForm').onsubmit = e => { e.preventDefault(); const branches=$('mindmapBranches').value.split(',').map(x=>x.trim()).filter(Boolean).slice(0,8); if(!branches.length) return say('mindmapMsg','أضيفي فرعًا واحدًا على الأقل.'); labState.mindmaps.unshift({id:labId(),title:$('mindmapTitle').value.trim(),branches}); e.target.reset(); say('mindmapMsg','تم رسم الخريطة.',true); saveLabState(); renderMindmaps(); };
+}
+function showLabTab(tab) { document.querySelectorAll('[data-lab-tab]').forEach(x => x.classList.toggle('active', x.dataset.labTab === tab)); document.querySelectorAll('.lab-panel').forEach(x => x.classList.toggle('active', x.id === `lab-${tab}`)); if(tab==='games') renderMemoryGame(); }
+function loadLearningLab() { labState = getLabState(); bindLabForms(); renderLabProgress(); renderSummaries(); renderFlashcards(); renderQuizzes(); renderQuizPlay(); renderMindmaps(); renderMemoryGame(); }
