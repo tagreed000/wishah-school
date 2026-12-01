@@ -382,7 +382,7 @@ let studentContents = [];
 let studentContentFilter = 'all';
 
 const contentTypeName = type => ({summary:'ملخص دراسي',quiz:'اختبار قصير',flashcards:'بطاقات مراجعة',mindmap:'خريطة ذهنية',game:'لعبة تعليمية',assignment:'واجب',challenge:'تحدٍ تعليمي'})[type] || 'محتوى تعليمي';
-function contentErrorMessage(error) { return error?.code === '42P01' ? 'لم يتم تفعيل جداول المحتوى بعد. راجعي ملف supabase-teacher-content-migration.sql.' : `تعذر تحميل المحتوى: ${error?.message || 'خطأ غير معروف'}`; }
+function contentErrorMessage(error) { const message = String(error?.message || ''); return error?.code === '42P01' || /schema cache|does not exist|relation .* does not exist/i.test(message) ? 'لم يتم تفعيل جداول المحتوى بعد. شغّلي ملف supabase-teacher-content-migration.sql في مشروع Supabase الحالي ثم حدّثي الصفحة.' : `تعذر تحميل المحتوى: ${message || 'خطأ غير معروف'}`; }
 function teacherPayloadValue() { const raw = $('teacherPayload').value.trim(); if (!raw) return {}; try { return JSON.parse(raw); } catch { throw new Error('بيانات التفاعل يجب أن تكون JSON صحيحة أو اتركيها فارغة.'); } }
 function teacherFormPayload(published) { return { content_type:$('teacherContentType').value, title:$('teacherContentTitle').value.trim(), body:$('teacherContentBody').value.trim(), subject_name:$('teacherSubject').value.trim() || null, lesson_name:$('teacherLesson').value.trim() || null, payload:teacherPayloadValue(), target_student_id:$('teacherTargetStudent').value || null, is_published:published, published_at:published ? new Date().toISOString() : null, updated_at:new Date().toISOString() }; }
 async function submitTeacherContent(published) {
