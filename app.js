@@ -120,7 +120,41 @@ function renderProfile() {
 
 async function deleteAnnouncement(id) { if (!canAdmin() || !confirm('هل تريدين حذف هذا الإعلان؟')) return; const r = await db.from('announcements').delete().eq('id',id); if (r.error) return toast('تعذر حذف الإعلان: ' + r.error.message); toast('تم حذف الإعلان'); await loadHome(); renderAnnouncements(); }
 
-$('loginForm').onsubmit = async e => { e.preventDefault(); if (!db) return say('loginMsg','إعدادات Supabase غير مكتملة في config.js.'); const button = e.target.querySelector('button'); button.disabled = true; button.querySelector('span').classList.add('hidden'); button.querySelector('.spinner').classList.remove('hidden'); say('loginMsg',''); const r = await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value}); button.disabled = false; button.querySelector('span').classList.remove('hidden'); button.querySelector('.spinner').classList.add('hidden'); if (r.error) return say('loginMsg','تعذر الدخول. تحققي من البريد وكلمة المرور.'); await enter(r.data.user); };
+async function signInWithStudentUsername(username, password) {
+  const endpoint = C.studentLoginFunctionUrl;
+  if (!endpoint) return { error: { message: 'لم يتم تفعيل دخول الطالبات باسم المستخدم بعد.' } };
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: C.supabaseAnonKey },
+      body: JSON.stringify({ username, password }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || !payload.session) return { error: { message: payload.error || 'تعذر الدخول.' } };
+    const sessionResult = await db.auth.setSession(payload.session);
+    return sessionResult.error ? { error: sessionResult.error } : { data: sessionResult.data };
+  } catch {
+    return { error: { message: 'تعذر الاتصال بخدمة الدخول الآمن.' } };
+  }
+}
+
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!db) return say('loginMsg','إعدادات Supabase غير مكتملة في config.js.');
+  const button = e.target.querySelector('button');
+  const identity = $('loginIdentity').value.trim();
+  const password = $('password').value;
+  if (!identity || !password) return say('loginMsg','أدخلي اسم المستخدم أو البريد وكلمة المرور.');
+  button.disabled = true; button.querySelector('span').classList.add('hidden'); button.querySelector('.spinner').classList.remove('hidden'); say('loginMsg','');
+  const r = identity.includes('@')
+    ? await db.auth.signInWithPassword({ email: identity, password })
+    : await signInWithStudentUsername(identity, password);
+  button.disabled = false; button.querySelector('span').classList.remove('hidden'); button.querySelector('.spinner').classList.add('hidden');
+  if (r.error) return say('loginMsg', r.error.message || 'تعذر الدخول. تحققي من بياناتك.');
+  const user = r.data?.user || (await db.auth.getUser()).data.user;
+  if (!user) return say('loginMsg','تعذر تحميل الحساب بعد تسجيل الدخول.');
+  await enter(user);
+};
 $('logoutBtn').onclick = async () => { await db?.auth.signOut(); location.reload(); };
 $('mobileMenu').onclick = () => document.querySelector('.sidebar').classList.toggle('open');
 document.querySelectorAll('[data-page]').forEach(btn => btn.onclick = () => showPage(btn.dataset.page));

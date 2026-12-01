@@ -13,6 +13,8 @@
 
 ملف `supabase-migration.sql` ينشئ جداول تبدأ بالبادئة `wishah_` حتى لا يغير معنى الجداول الحالية. هذه الجداول لها مخطط محدد داخل الملف: `wishah_assignments`, `wishah_schedule_items`, `wishah_attendance`, `wishah_grades`, و`wishah_points_ledger`.
 
+ملف `supabase-student-login.sql` يضيف جدول `wishah_student_usernames` فقط. يحتوي على `profile_id` و`username` فريد، ولا يقرأه المتصفح؛ وظيفة Edge المخصصة تستخدمه داخليًا لربط اسم المستخدم بحساب Auth دون كشف البريد الإلكتروني.
+
 ## قبل التشغيل
 
 راجعي في Supabase SQL Editor أن `profiles.id` من نوع UUID وأن `profiles.role` يحتوي القيم `admin`, `teacher`, `student`، وأن عمودي `phone` و`photo_url` موجودان. إذا كان أحدهما غير موجود، لا تضيفيه عشوائيًا؛ عدّلي الترحيل بعد مطابقة المخطط الفعلي. نفّذي الترحيل أولًا ثم `policies.sql`، واختبري بحسابات غير حقيقية قبل إدخال بيانات الطالبات.
