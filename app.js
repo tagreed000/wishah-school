@@ -118,7 +118,17 @@ async function loadSchedule() {
   const r = await db.from('wishah_schedule_items').select('*').eq('student_id',sessionUser.id).order('weekday').order('period');
   if (r.error) { target.innerHTML = empty('لم يتم تفعيل جدول الحصص بعد'); return; }
   const days = ['الأحد','الإثنين','الثلاثاء','الأربعاء','الخميس'];
-  target.innerHTML = days.map((day,index) => { const rows = (r.data || []).filter(x => Number(x.weekday) === index + 1); return `<div class="day-card"><header>${day}</header>${rows.map(x => `<div class="lesson"><b>${esc(x.subject_name)}</b><small>${esc(x.teacher_name || '')} · الحصة ${esc(x.period)}</small></div>`).join('') || '<div class="lesson"><small>لا توجد حصة</small></div>'}</div>`; }).join('');
+  target.innerHTML = days.map((day,index) => {
+    const rows = (r.data || []).filter(x => Number(x.weekday) === index + 1);
+    const periods = Array.from({length: 8}, (_, periodIndex) => {
+      const period = periodIndex + 1;
+      const lesson = rows.find(x => Number(x.period) === period);
+      return lesson
+        ? `<div class="lesson"><b>${esc(lesson.subject_name || 'حصة دراسية')}</b><small>${esc(lesson.teacher_name || '')}${lesson.teacher_name ? ' · ' : ''}الحصة ${period}</small></div>`
+        : `<div class="lesson empty-lesson"><b>الحصة ${period}</b><small>لا توجد حصة</small></div>`;
+    }).join('');
+    return `<div class="day-card"><header>${day}</header>${periods}</div>`;
+  }).join('');
 }
 
 async function loadAttendance(silent = false) {

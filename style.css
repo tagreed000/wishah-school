@@ -48,3 +48,5 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}.hidden{display:
 .sidebar-backdrop{display:none;border:0;background:rgba(26,14,45,.34);backdrop-filter:blur(2px);position:fixed;inset:0;z-index:9;opacity:0;transition:opacity .25s var(--ease)}.sidebar-backdrop.visible{display:block;opacity:1}
 @media(min-width:701px){body.sidebar-collapsed .sidebar{transform:translateX(110%)}body.sidebar-collapsed .main{margin-right:0}.main{transition:margin-right .32s var(--ease)}}
 @media(max-width:700px){.sidebar-backdrop.visible{display:block}.menu-toggle{display:grid}.sidebar.open{transform:translateX(0)}body:has(.sidebar.open){overflow:hidden}}
+
+.lesson.empty-lesson{background:#fcfaff;color:var(--muted)}.lesson.empty-lesson b{color:#aaa2b7;font-weight:600}.lesson.empty-lesson small{font-size:10px}
