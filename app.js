@@ -7,12 +7,15 @@ let sessionUser = null;
 let profile = null;
 let announcements = [];
 let toastTimer;
+let mustChangeAccountPassword = false;
+const accountLoginUrl = `${C.supabaseUrl || ''}/functions/v1/account-login`;
+const accountAdminUrl = `${C.supabaseUrl || ''}/functions/v1/account-admin`;
 
 function say(id, text, good = false) { const el = $(id); if (!el) return; el.textContent = text; el.classList.toggle('good', good); }
 function toast(text) { const el = $('toast'); el.textContent = text; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 3200); }
 function empty(text) { return `<div class="empty"><strong>${esc(text)}</strong><p class="muted">ستظهر البيانات هنا عند نشرها من الإدارة.</p></div>`; }
 function formatDate(value) { if (!value) return ''; try { return new Intl.DateTimeFormat('ar-OM',{dateStyle:'medium'}).format(new Date(value)); } catch { return ''; } }
-function roleName(role) { return ({admin:'الإدارة',teacher:'المعلمة',student:'الطالبة'})[role] || role || 'مستخدمة'; }
+function roleName(role) { return ({admin:'المديرة الرئيسية',teacher:'المعلمة',student:'الطالبة',staff:'الإدارة'})[role] || role || 'مستخدمة'; }
 function canAdmin() { return profile?.role === 'admin'; }
 function isStaff() { return profile?.role === 'admin' || profile?.role === 'teacher'; }
 function animateNumber(id, value, suffix = '') {
@@ -53,6 +56,7 @@ function showPage(page) {
   syncSidebarState(false);
   if (page === 'home') loadHome();
   if (page === 'announcements' || page === 'admin') renderAnnouncements();
+  if (page === 'admin') loadAccounts();
   if (page === 'learning') loadAssignments();
   if (page === 'lab') loadLearningLab();
   if (page === 'teacher') loadTeacherDashboard();
@@ -237,7 +241,20 @@ async function signInWithStudentUsername(username, password) {
   }
 }
 
-$('loginForm').onsubmit = async e => {
+async function signInWithCentralAccount(identifier, password) {
+  try {
+    const response = await fetch(accountLoginUrl, { method:'POST', headers:{'Content-Type':'application/json', apikey:C.supabaseAnonKey}, body:JSON.stringify({identifier,password}) });
+    const payload = await response.json().catch(() => ({}));
+    if (response.ok && payload.session) {
+      const sessionResult = await db.auth.setSession(payload.session);
+      return sessionResult.error ? { error:sessionResult.error } : { data:sessionResult.data, must_change_password:Boolean(payload.must_change_password) };
+    }
+    if (response.status === 404 || response.status === 503) return null;
+    return { error:{ message:payload.error || 'اسم المستخدم أو كلمة المرور غير صحيحة.' } };
+  } catch { return null; }
+}
+
+$( 'loginForm' ).onsubmit = async e => {
   e.preventDefault();
   if (!db) return say('loginMsg','إعدادات Supabase غير مكتملة في config.js.');
   const button = e.target.querySelector('button');
@@ -245,14 +262,15 @@ $('loginForm').onsubmit = async e => {
   const password = $('password').value;
   if (!identity || !password) return say('loginMsg','أدخلي اسم المستخدم أو البريد وكلمة المرور.');
   button.disabled = true; button.querySelector('span').classList.add('hidden'); button.querySelector('.spinner').classList.remove('hidden'); say('loginMsg','');
-  const r = identity.includes('@')
-    ? await db.auth.signInWithPassword({ email: identity, password })
-    : await signInWithStudentUsername(identity, password);
+  let r = await signInWithCentralAccount(identity, password);
+  if (!r) r = identity.includes('@') ? await db.auth.signInWithPassword({ email: identity, password }) : await signInWithStudentUsername(identity, password);
   button.disabled = false; button.querySelector('span').classList.remove('hidden'); button.querySelector('.spinner').classList.add('hidden');
   if (r.error) return say('loginMsg', r.error.message || 'تعذر الدخول. تحققي من بياناتك.');
   const user = r.data?.user || (await db.auth.getUser()).data.user;
   if (!user) return say('loginMsg','تعذر تحميل الحساب بعد تسجيل الدخول.');
+  mustChangeAccountPassword = Boolean(r.must_change_password);
   await enter(user);
+  if (mustChangeAccountPassword) showPasswordChangeModal();
 };
 $('logoutBtn').onclick = async () => { await db?.auth.signOut(); location.reload(); };
 $('mobileMenu').onclick = toggleSidebar;
@@ -271,7 +289,8 @@ $('moodForm').onsubmit = async e => { e.preventDefault(); const mood=document.qu
 $('suggestionForm').onsubmit = async e => { e.preventDefault(); const title=$('suggestionTitle').value.trim(), content=$('suggestionContent').value.trim(); const r=await db.from('wishah_suggestions').insert({student_id:sessionUser.id,title,content}); if(r.error) return say('suggestionMsg','لم يتم الإرسال. قد تحتاج الوحدة تفعيل SQL أولًا.'); e.target.reset(); say('suggestionMsg','تم إرسال رسالتكِ للإدارة.',true); await loadSuggestions(); };
 $('lostFoundForm').onsubmit = async e => { e.preventDefault(); const kind=$('lostFoundKind').value, title=$('lostFoundTitle').value.trim(), description=$('lostFoundDescription').value.trim(), location=$('lostFoundLocation').value.trim(); const r=await db.from('wishah_lost_found').insert({reported_by:sessionUser.id,kind,title,description,location}); if(r.error) return say('lostFoundMsg','لم يتم الإبلاغ. قد تحتاج الوحدة تفعيل SQL أولًا.'); e.target.reset(); say('lostFoundMsg','تم إرسال البلاغ.',true); await loadLostFound(); };
 
-if (!ready) say('loginMsg','إعدادات Supabase غير مكتملة في config.js.'); else db.auth.getSession().then(({data}) => data.session && enter(data.session.user));
+async function checkRestoredAccountPassword() { const result = await db.from('wishah_account_directory').select('must_change_password').eq('profile_id',sessionUser.id).maybeSingle(); if (!result.error && result.data?.must_change_password) { mustChangeAccountPassword = true; showPasswordChangeModal(); } }
+if (!ready) say('loginMsg','إعدادات Supabase غير مكتملة في config.js.'); else db.auth.getSession().then(({data}) => data.session && enter(data.session.user).then(checkRestoredAccountPassword));
 
 
 /* مختبر التعلم: أدوات شخصية حقيقية تحفظ في متصفح الحساب الحالي دون اختلاق بيانات مدرسية */
@@ -404,3 +423,74 @@ function renderStudentContentList() { const rows=studentContentFilter==='all'?st
 async function saveStudentResponse(contentId,response,score=null) { const r=await db.from('wishah_learning_responses').upsert({content_id:contentId,student_id:sessionUser.id,response,score,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'content_id,student_id'}); if(r.error) return say('studentContentMsg',contentErrorMessage(r.error)); toast('تم تسجيل تفاعلكِ'); }
 function openStudentContent(id) { const item=studentContents.find(x=>x.id===id); if(!item) return; const viewer=$('studentContentViewer'); const payload=item.payload||{}; if(item.content_type==='quiz' && Array.isArray(payload.questions)){ viewer.innerHTML=`<div class="received-view-card"><span class="content-type-pill">اختبار قصير</span>${payload.questions.map((q,i)=>`<div class="received-question"><h4>${esc(q.question||'سؤال')}</h4><div class="received-options">${(q.options||[]).map((o,j)=>`<button data-student-answer="${i}:${j}">${esc(o)}</button>`).join('')}</div></div>`).join('')}<p id="studentContentMsg" class="message"></p></div>`; document.querySelectorAll('[data-student-answer]').forEach(btn=>btn.onclick=()=>{const [qi,oi]=btn.dataset.studentAnswer.split(':').map(Number); const q=payload.questions[qi]; document.querySelectorAll(`[data-student-answer^="${qi}:"]`).forEach(x=>x.disabled=true); const correct=oi===Number(q.correct); btn.classList.add(correct?'answer-correct':'answer-wrong'); saveStudentResponse(id,{answers:{[qi]:oi}},correct?1:0);}); } else if(item.content_type==='flashcards' && Array.isArray(payload.cards)){ viewer.innerHTML=`<div class="received-view-card"><span class="content-type-pill">بطاقات مراجعة</span><div class="received-flashcards">${payload.cards.map((c,i)=>`<button class="received-flashcard" data-received-card="${i}"><b>${esc(c.front||c.question||'')}</b><small>${esc(c.back||c.answer||'اضغطي لعرض الإجابة')}</small></button>`).join('')}</div><button class="primary" id="markContentDone">تمت المراجعة</button><p id="studentContentMsg" class="message"></p></div>`; document.querySelectorAll('[data-received-card]').forEach(x=>x.onclick=()=>x.classList.toggle('revealed')); $('markContentDone').onclick=()=>saveStudentResponse(id,{reviewed:true},1); } else { viewer.innerHTML=`<div class="received-view-card"><span class="content-type-pill">${contentTypeName(item.content_type)}</span><h3>${esc(item.title)}</h3><p>${esc(item.body||'')}</p>${payload.image_url?`<img class="received-map-image" src="${esc(payload.image_url)}" alt="خريطة ذهنية">`:''}<button class="primary" id="markContentDone">تم الاطلاع وإنجاز النشاط</button><p id="studentContentMsg" class="message"></p></div>`; $('markContentDone').onclick=()=>saveStudentResponse(id,{viewed:true},1); } viewer.scrollIntoView({behavior:'smooth',block:'start'}); }
 async function loadLearningLab() { if(isStaff()) return showPage('teacher'); if(!$('studentContentList')) renderStudentShell(); const r=await db.from('wishah_learning_content').select('id,content_type,title,body,subject_name,lesson_name,payload,published_at,created_at').eq('is_published',true).or(`target_student_id.is.null,target_student_id.eq.${sessionUser.id}`).order('published_at',{ascending:false}); if(r.error){studentContents=[];$('studentContentList').innerHTML=`<div class="lab-empty"><span>!</span><b>${esc(contentErrorMessage(r.error))}</b><small>سيظهر المحتوى بعد تفعيل قناة النشر الآمنة.</small></div>`;return;} studentContents=r.data||[]; renderStudentContentList(); }
+
+
+/* الحسابات المركزية: لا تنفذ الواجهة أي عملية حساسة مباشرة على Auth */
+async function accountAdminRequest(body) {
+  const session = (await db?.auth.getSession())?.data?.session;
+  if (!session) return { error:{ message:'انتهت جلسة الدخول.' } };
+  try {
+    const response = await fetch(accountAdminUrl, { method:'POST', headers:{'Content-Type':'application/json', apikey:C.supabaseAnonKey, Authorization:`Bearer ${session.access_token}`}, body:JSON.stringify(body) });
+    const payload = await response.json().catch(() => ({}));
+    return response.ok ? payload : { error:{ message:payload.error || 'تعذر تنفيذ العملية.' } };
+  } catch { return { error:{ message:'تعذر الاتصال بخدمة إدارة الحسابات.' } }; }
+}
+function showPasswordChangeModal() { $('passwordChangeModal')?.classList.remove('hidden'); $('newAccountPassword')?.focus(); }
+function hidePasswordChangeModal() { $('passwordChangeModal')?.classList.add('hidden'); mustChangeAccountPassword = false; }
+async function changeOwnPassword(event) {
+  event.preventDefault();
+  const password = $('newAccountPassword').value, confirmation = $('newAccountPasswordConfirm').value;
+  if (password.length < 8) return say('passwordChangeMsg','استخدمي 8 أحرف على الأقل.');
+  if (password !== confirmation) return say('passwordChangeMsg','كلمتا المرور غير متطابقتين.');
+  const result = await accountAdminRequest({action:'change_password',new_password:password});
+  if (result.error) return say('passwordChangeMsg',result.error.message);
+  say('passwordChangeMsg','تم تغيير كلمة المرور بنجاح.',true); $('passwordChangeForm').reset(); setTimeout(hidePasswordChangeModal,500);
+}
+function accountRoleFields() {
+  const role = $('accountRole')?.value;
+  $('accountStudentNumberField')?.classList.toggle('hidden', role !== 'student');
+  $('accountClassField')?.classList.toggle('hidden', role !== 'student');
+  $('accountSectionField')?.classList.toggle('hidden', role !== 'student');
+  $('accountSpecializationField')?.classList.toggle('hidden', role !== 'teacher');
+  $('accountPermissionsField')?.classList.toggle('hidden', role !== 'staff');
+}
+function accountStatusLabel(status) { return status === 'active' ? 'نشط' : 'موقوف'; }
+function accountRoleLabel(role) { return ({teacher:'معلمة',student:'طالبة',staff:'إدارة'})[role] || role; }
+function renderAccounts(rows = []) {
+  const target = $('accountList');
+  if (!target) return;
+  target.innerHTML = rows.length ? rows.map(row => `<article class="account-row"><div><span class="content-type-pill">${accountRoleLabel(row.account_role || row.role)}</span><h4>${esc(row.full_name || '—')}</h4><small>@${esc(row.username || '—')} · ${esc(row.student_number || row.specialization || '—')}</small><small class="account-status ${row.account_status === 'active' ? 'is-active' : 'is-suspended'}">${accountStatusLabel(row.account_status)}${row.must_change_password ? ' · تغيير كلمة المرور مطلوب' : ''}</small></div><div class="account-row-actions"><button class="secondary-btn" data-account-edit="${esc(row.id)}">تعديل</button><button class="secondary-btn" data-account-reset="${esc(row.id)}">إعادة تعيين كلمة المرور</button><button class="${row.account_status === 'active' ? 'danger-btn' : 'secondary-btn'}" data-account-status="${esc(row.id)}" data-next-status="${row.account_status === 'active' ? 'suspended' : 'active'}">${row.account_status === 'active' ? 'إيقاف' : 'إعادة تفعيل'}</button></div></article>`).join('') : '<div class="lab-empty"><span>✦</span><b>لا توجد حسابات منشأة بعد</b><small>أنشئي الحسابات من النموذج الآمن.</small></div>';
+  rows.forEach(row => {
+    const edit = document.querySelector(`[data-account-edit="${CSS.escape(row.id)}"]`);
+    edit && (edit.onclick = async () => { const name = prompt('الاسم الكامل الجديد:', row.full_name || ''); if (name === null || !name.trim()) return; const studentNumber = row.account_role === 'student' ? prompt('الرقم المدرسي:', row.student_number || '') : row.student_number; const classId = row.account_role === 'student' ? prompt('الصف:', row.class_id || '') : row.class_id; const section = row.account_role === 'student' ? prompt('الشعبة:', row.section || '') : row.section; const specialization = row.account_role === 'teacher' ? prompt('التخصص:', row.specialization || '') : row.specialization; const result = await accountAdminRequest({action:'update_profile',profile_id:row.id,profile:{full_name:name,student_number:studentNumber,specialization,section,class_id:classId}}); if (result.error) return say('accountMsg',result.error.message); toast('تم تعديل بيانات الحساب'); loadAccounts(); });
+    const reset = document.querySelector(`[data-account-reset="${CSS.escape(row.id)}"]`);
+    reset && (reset.onclick = async () => { if (!confirm(`إعادة تعيين كلمة مرور ${row.full_name}؟`)) return; const result = await accountAdminRequest({action:'reset_password',profile_id:row.id}); if (result.error) return say('accountMsg',result.error.message); showCredentials(row.username,result.credentials.temporary_password,'تم إنشاء كلمة مرور مؤقتة جديدة.'); loadAccounts(); });
+    const status = document.querySelector(`[data-account-status="${CSS.escape(row.id)}"]`);
+    status && (status.onclick = async () => { const next = status.dataset.nextStatus; const result = await accountAdminRequest({action:'set_status',profile_id:row.id,status:next}); if (result.error) return say('accountMsg',result.error.message); toast(next === 'active' ? 'تمت إعادة تفعيل الحساب' : 'تم إيقاف الحساب'); loadAccounts(); });
+  });
+}
+async function loadAccounts() {
+  if (!canAdmin() || !$('accountList')) return;
+  $('accountListStatus').textContent = 'جارٍ التحميل…';
+  const result = await accountAdminRequest({action:'list',query:$('accountSearch')?.value || ''});
+  if (result.error) { $('accountList').innerHTML = `<div class="lab-empty"><span>!</span><b>${esc(result.error.message)}</b><small>راجعي ترحيل الحسابات ونشر وظيفة account-admin.</small></div>`; $('accountListStatus').textContent = ''; return; }
+  renderAccounts(result.accounts || []); $('accountListStatus').textContent = `${(result.accounts || []).length} حساب`;
+}
+function showCredentials(username, password, message = 'سلّمي هذه البيانات لصاحبة الحساب عبر قناة آمنة، ولن تظهر مرة أخرى تلقائيًا.') {
+  const box = $('accountCredentials'); if (!box) return;
+  box.classList.remove('hidden'); box.innerHTML = `<strong>${esc(message)}</strong><div>اسم المستخدم: <b>${esc(username || '—')}</b></div><div>كلمة المرور المؤقتة: <b>${esc(password)}</b></div><small>يجب تغيير كلمة المرور عند أول دخول.</small>`;
+}
+async function createManagedAccount(event) {
+  event.preventDefault();
+  if (!canAdmin()) return say('accountMsg','هذه العملية للمديرة الرئيسية فقط.');
+  const role = $('accountRole').value, permissions = $('accountPermissions').value.split('،').join(',').split(',').map(x=>x.trim()).filter(Boolean);
+  const result = await accountAdminRequest({action:'create',role,temporary_password:$('accountTemporaryPassword').value.trim(),permissions,profile:{full_name:$('accountFullName').value.trim(),student_number:$('accountStudentNumber').value.trim(),class_id:$('accountClass').value.trim(),section:$('accountSection').value.trim(),specialization:$('accountSpecialization').value.trim()},username:$('accountUsername').value.trim()});
+  if (result.error) return say('accountMsg',result.error.message);
+  say('accountMsg','تم إنشاء الحساب بنجاح.',true); showCredentials(result.credentials.username,result.credentials.temporary_password); $('accountForm').reset(); accountRoleFields(); loadAccounts();
+}
+$('passwordChangeForm')?.addEventListener('submit', changeOwnPassword);
+$('accountRole')?.addEventListener('change', accountRoleFields);
+$('accountForm')?.addEventListener('submit', createManagedAccount);
+$('accountRefresh')?.addEventListener('click', loadAccounts);
+$('accountSearch')?.addEventListener('input', () => { clearTimeout(window.accountSearchTimer); window.accountSearchTimer = setTimeout(loadAccounts,250); });
+accountRoleFields();
