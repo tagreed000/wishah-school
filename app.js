@@ -14,6 +14,7 @@ function empty(text) { return `<div class="empty"><strong>${esc(text)}</strong><
 function formatDate(value) { if (!value) return ''; try { return new Intl.DateTimeFormat('ar-OM',{dateStyle:'medium'}).format(new Date(value)); } catch { return ''; } }
 function roleName(role) { return ({admin:'الإدارة',teacher:'المعلمة',student:'الطالبة'})[role] || role || 'مستخدمة'; }
 function canAdmin() { return profile?.role === 'admin'; }
+function isStaff() { return profile?.role === 'admin' || profile?.role === 'teacher'; }
 function animateNumber(id, value, suffix = '') {
   const el = $(id); if (!el) return;
   const target = Number(value);
@@ -54,6 +55,7 @@ function showPage(page) {
   if (page === 'announcements' || page === 'admin') renderAnnouncements();
   if (page === 'learning') loadAssignments();
   if (page === 'lab') loadLearningLab();
+  if (page === 'teacher') loadTeacherDashboard();
   if (page === 'schedule') loadSchedule();
   if (page === 'attendance') loadAttendance();
   if (page === 'grades') loadGrades();
@@ -80,6 +82,7 @@ async function enter(user) {
   $('greeting').textContent = `أهلًا ${profile.full_name || 'بكِ'} في وِشاح`;
   $('roleLabel').textContent = roleName(profile.role);
   $('adminNav').classList.toggle('hidden', !canAdmin());
+  $('teacherNav').classList.toggle('hidden', !isStaff());
   $('adminRole').textContent = roleName(profile.role);
   const initial = (profile.full_name || 'و').trim().charAt(0) || 'و';
   $('userAvatar').textContent = '';
@@ -350,4 +353,54 @@ function bindLabForms() {
   $('mindmapForm').onsubmit = e => { e.preventDefault(); const branches=$('mindmapBranches').value.split(',').map(x=>x.trim()).filter(Boolean).slice(0,8); if(!branches.length) return say('mindmapMsg','أضيفي فرعًا واحدًا على الأقل.'); labState.mindmaps.unshift({id:labId(),title:$('mindmapTitle').value.trim(),branches}); e.target.reset(); say('mindmapMsg','تم رسم الخريطة.',true); saveLabState(); renderMindmaps(); };
 }
 function showLabTab(tab) { document.querySelectorAll('[data-lab-tab]').forEach(x => x.classList.toggle('active', x.dataset.labTab === tab)); document.querySelectorAll('.lab-panel').forEach(x => x.classList.toggle('active', x.id === `lab-${tab}`)); if(tab==='games') renderMemoryGame(); }
-function loadLearningLab() { labState = getLabState(); bindLabForms(); renderLabProgress(); renderSummaries(); renderFlashcards(); renderQuizzes(); renderQuizPlay(); renderMindmaps(); renderMemoryGame(); }
+function loadLocalLearningLab() { labState = getLabState(); bindLabForms(); renderLabProgress(); renderSummaries(); renderFlashcards(); renderQuizzes(); renderQuizPlay(); renderMindmaps(); renderMemoryGame(); }
+
+
+/* نموذج النشر الموجّه: المعلمة تنشئ، والطالبة تستقبل فقط */
+let teacherContents = [];
+let teacherEditingId = null;
+let studentContents = [];
+let studentContentFilter = 'all';
+
+const contentTypeName = type => ({summary:'ملخص دراسي',quiz:'اختبار قصير',flashcards:'بطاقات مراجعة',mindmap:'خريطة ذهنية',game:'لعبة تعليمية',assignment:'واجب',challenge:'تحدٍ تعليمي'})[type] || 'محتوى تعليمي';
+function contentErrorMessage(error) { return error?.code === '42P01' ? 'لم يتم تفعيل جداول المحتوى بعد. راجعي ملف supabase-teacher-content-migration.sql.' : `تعذر تحميل المحتوى: ${error?.message || 'خطأ غير معروف'}`; }
+function teacherPayloadValue() { const raw = $('teacherPayload').value.trim(); if (!raw) return {}; try { return JSON.parse(raw); } catch { throw new Error('بيانات التفاعل يجب أن تكون JSON صحيحة أو اتركيها فارغة.'); } }
+function teacherFormPayload(published) { return { content_type:$('teacherContentType').value, title:$('teacherContentTitle').value.trim(), body:$('teacherContentBody').value.trim(), subject_name:$('teacherSubject').value.trim() || null, lesson_name:$('teacherLesson').value.trim() || null, payload:teacherPayloadValue(), target_student_id:$('teacherTargetStudent').value || null, is_published:published, published_at:published ? new Date().toISOString() : null, updated_at:new Date().toISOString() }; }
+async function submitTeacherContent(published) {
+  if (!isStaff()) return say('teacherContentMsg','هذه اللوحة مخصصة للمعلمة والإدارة.');
+  let payload; try { payload = teacherFormPayload(published); } catch (e) { return say('teacherContentMsg',e.message); }
+  if (!payload.title || !payload.body) return say('teacherContentMsg','أكملي عنوان المحتوى ونصه أولًا.');
+  const result = teacherEditingId
+    ? await db.from('wishah_learning_content').update(payload).eq('id',teacherEditingId)
+    : await db.from('wishah_learning_content').insert({...payload,created_by:sessionUser.id});
+  if (result.error) return say('teacherContentMsg',contentErrorMessage(result.error));
+  say('teacherContentMsg',published ? 'تم إرسال المحتوى للطالبات.' : 'تم حفظ المسودة.',true); $('teacherContentForm').reset(); teacherEditingId = null; await loadTeacherDashboard();
+}
+function renderTeacherMetrics(responses = []) {
+  const published = teacherContents.filter(x => x.is_published).length;
+  $('teacherMetrics').innerHTML = `<div class="teacher-metric"><span>إجمالي المحتوى</span><b>${teacherContents.length}</b></div><div class="teacher-metric"><span>المنشور</span><b>${published}</b></div><div class="teacher-metric"><span>الإجابات المستلمة</span><b>${responses.length}</b></div>`;
+}
+function renderTeacherList(responses = []) {
+  const stats = responses.reduce((map, row) => { const item = map[row.content_id] || {count:0,total:0}; item.count += 1; item.total += Number(row.score || 0); map[row.content_id] = item; return map; }, {});
+  $('teacherContentList').innerHTML = teacherContents.length ? teacherContents.map(x => { const stat = stats[x.id] || {count:0,total:0}; const completion = stat.count ? Math.round((stat.total / stat.count) * 100) : 0; return `<article class="teacher-content-row"><div><span class="content-type-pill">${contentTypeName(x.content_type)}</span><h4>${esc(x.title)}</h4><small>${esc(x.subject_name || 'دون مادة')}${x.lesson_name ? ` · ${esc(x.lesson_name)}` : ''} · ${x.is_published ? 'مرسل' : 'مسودة'} · ${formatDate(x.created_at)}</small><small class="teacher-response-stat">إجابات: ${stat.count} · نسبة الإنجاز: ${completion}%</small></div><div class="teacher-row-actions"><button class="secondary-btn" data-teacher-edit="${esc(x.id)}">تعديل</button><button class="secondary-btn" data-teacher-resend="${esc(x.id)}">إعادة إرسال</button><button class="danger-btn" data-teacher-delete="${esc(x.id)}">حذف</button></div></article>`; }).join('') : '<div class="lab-empty"><span>✦</span><b>لا يوجد محتوى منشور بعد</b><small>أنشئي أول محتوى ليظهر للطالبات.</small></div>';
+  document.querySelectorAll('[data-teacher-edit]').forEach(btn => btn.onclick = () => { const x=teacherContents.find(item=>item.id===btn.dataset.teacherEdit); if(!x) return; teacherEditingId=x.id; $('teacherContentType').value=x.content_type; $('teacherContentTitle').value=x.title; $('teacherSubject').value=x.subject_name || ''; $('teacherLesson').value=x.lesson_name || ''; $('teacherContentBody').value=x.body || ''; $('teacherPayload').value=JSON.stringify(x.payload || {},null,2); $('teacherTargetStudent').value=x.target_student_id || ''; window.scrollTo({top:0,behavior:'smooth'}); });
+  document.querySelectorAll('[data-teacher-resend]').forEach(btn => btn.onclick = async () => { const r=await db.from('wishah_learning_content').update({is_published:true,published_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',btn.dataset.teacherResend); if(r.error) return say('teacherContentMsg',contentErrorMessage(r.error)); toast('تمت إعادة إرسال المحتوى'); await loadTeacherDashboard(); });
+  document.querySelectorAll('[data-teacher-delete]').forEach(btn => btn.onclick = async () => { if(!confirm('هل تريدين حذف هذا المحتوى؟')) return; const r=await db.from('wishah_learning_content').delete().eq('id',btn.dataset.teacherDelete); if(r.error) return say('teacherContentMsg',contentErrorMessage(r.error)); toast('تم حذف المحتوى'); await loadTeacherDashboard(); });
+}
+async function loadTeacherStudents() { const r=await db.from('profiles').select('id,full_name,student_number').eq('role','student').order('full_name'); if(r.error) return; $('teacherTargetStudent').innerHTML='<option value="">جميع الطالبات المخولات</option>'+(r.data||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.full_name || x.student_number || 'طالبة')}</option>`).join(''); }
+function bindTeacherDashboard() {
+  if (window.teacherDashboardBound) return; window.teacherDashboardBound=true;
+  $('teacherContentForm').onsubmit=e=>{e.preventDefault();submitTeacherContent(true);}; $('teacherSaveDraft').onclick=()=>submitTeacherContent(false); $('teacherRefresh').onclick=()=>loadTeacherDashboard();
+}
+async function loadTeacherDashboard() {
+  if (!isStaff()) return showPage('lab');
+  bindTeacherDashboard(); await loadTeacherStudents();
+  const r=await db.from('wishah_learning_content').select('*').order('created_at',{ascending:false});
+  if(r.error){teacherContents=[]; $('teacherContentList').innerHTML=`<div class="lab-empty"><span>!</span><b>${esc(contentErrorMessage(r.error))}</b><small>لا تُنشأ واجهة شكلية قبل تفعيل التخزين الآمن.</small></div>`; $('teacherMetrics').innerHTML=''; return;}
+  teacherContents=r.data||[]; const responses=await db.from('wishah_learning_responses').select('id,content_id,student_id,score'); renderTeacherMetrics(responses.data||[]); renderTeacherList(responses.data||[]);
+}
+function renderStudentShell() { $('page-lab').innerHTML=`<div class="page-heading"><div><p class="eyebrow">ماذا أرسل معلمي اليوم؟</p><h2>محتوى التعلم المرسل إليّ</h2></div><div class="student-content-note">تصل المواد من لوحة المعلمة فقط</div></div><div class="student-content-filters"><button class="active" data-student-filter="all">الكل</button><button data-student-filter="summary">ملخصات</button><button data-student-filter="quiz">اختبارات</button><button data-student-filter="flashcards">بطاقات</button><button data-student-filter="mindmap">خرائط</button><button data-student-filter="game">ألعاب</button><button data-student-filter="assignment">واجبات</button></div><div id="studentContentList" class="student-content-grid"></div><div id="studentContentViewer" class="student-content-viewer"></div>`; document.querySelectorAll('[data-student-filter]').forEach(btn=>btn.onclick=()=>{studentContentFilter=btn.dataset.studentFilter;document.querySelectorAll('[data-student-filter]').forEach(x=>x.classList.toggle('active',x===btn));renderStudentContentList();}); }
+function renderStudentContentList() { const rows=studentContentFilter==='all'?studentContents:studentContents.filter(x=>x.content_type===studentContentFilter); $('studentContentList').innerHTML=rows.length?rows.map(x=>`<article class="received-content-card"><span class="content-type-pill">${contentTypeName(x.content_type)}</span><h3>${esc(x.title)}</h3><p>${esc(x.body || '')}</p><small>${esc(x.subject_name || 'محتوى تعليمي')} · ${formatDate(x.published_at || x.created_at)}</small><button class="primary" data-open-student-content="${esc(x.id)}">فتح والتفاعل</button></article>`).join(''): '<div class="lab-empty"><span>✦</span><b>لا يوجد محتوى مرسل بعد</b><small>ستظهر هنا أحدث المواد التي ترسلها المعلمة.</small></div>'; document.querySelectorAll('[data-open-student-content]').forEach(btn=>btn.onclick=()=>openStudentContent(btn.dataset.openStudentContent)); }
+async function saveStudentResponse(contentId,response,score=null) { const r=await db.from('wishah_learning_responses').upsert({content_id:contentId,student_id:sessionUser.id,response,score,completed_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'content_id,student_id'}); if(r.error) return say('studentContentMsg',contentErrorMessage(r.error)); toast('تم تسجيل تفاعلكِ'); }
+function openStudentContent(id) { const item=studentContents.find(x=>x.id===id); if(!item) return; const viewer=$('studentContentViewer'); const payload=item.payload||{}; if(item.content_type==='quiz' && Array.isArray(payload.questions)){ viewer.innerHTML=`<div class="received-view-card"><span class="content-type-pill">اختبار قصير</span>${payload.questions.map((q,i)=>`<div class="received-question"><h4>${esc(q.question||'سؤال')}</h4><div class="received-options">${(q.options||[]).map((o,j)=>`<button data-student-answer="${i}:${j}">${esc(o)}</button>`).join('')}</div></div>`).join('')}<p id="studentContentMsg" class="message"></p></div>`; document.querySelectorAll('[data-student-answer]').forEach(btn=>btn.onclick=()=>{const [qi,oi]=btn.dataset.studentAnswer.split(':').map(Number); const q=payload.questions[qi]; document.querySelectorAll(`[data-student-answer^="${qi}:"]`).forEach(x=>x.disabled=true); const correct=oi===Number(q.correct); btn.classList.add(correct?'answer-correct':'answer-wrong'); saveStudentResponse(id,{answers:{[qi]:oi}},correct?1:0);}); } else if(item.content_type==='flashcards' && Array.isArray(payload.cards)){ viewer.innerHTML=`<div class="received-view-card"><span class="content-type-pill">بطاقات مراجعة</span><div class="received-flashcards">${payload.cards.map((c,i)=>`<button class="received-flashcard" data-received-card="${i}"><b>${esc(c.front||c.question||'')}</b><small>${esc(c.back||c.answer||'اضغطي لعرض الإجابة')}</small></button>`).join('')}</div><button class="primary" id="markContentDone">تمت المراجعة</button><p id="studentContentMsg" class="message"></p></div>`; document.querySelectorAll('[data-received-card]').forEach(x=>x.onclick=()=>x.classList.toggle('revealed')); $('markContentDone').onclick=()=>saveStudentResponse(id,{reviewed:true},1); } else { viewer.innerHTML=`<div class="received-view-card"><span class="content-type-pill">${contentTypeName(item.content_type)}</span><h3>${esc(item.title)}</h3><p>${esc(item.body||'')}</p>${payload.image_url?`<img class="received-map-image" src="${esc(payload.image_url)}" alt="خريطة ذهنية">`:''}<button class="primary" id="markContentDone">تم الاطلاع وإنجاز النشاط</button><p id="studentContentMsg" class="message"></p></div>`; $('markContentDone').onclick=()=>saveStudentResponse(id,{viewed:true},1); } viewer.scrollIntoView({behavior:'smooth',block:'start'}); }
+async function loadLearningLab() { if(isStaff()) return showPage('teacher'); if(!$('studentContentList')) renderStudentShell(); const r=await db.from('wishah_learning_content').select('id,content_type,title,body,subject_name,lesson_name,payload,published_at,created_at').eq('is_published',true).or(`target_student_id.is.null,target_student_id.eq.${sessionUser.id}`).order('published_at',{ascending:false}); if(r.error){studentContents=[];$('studentContentList').innerHTML=`<div class="lab-empty"><span>!</span><b>${esc(contentErrorMessage(r.error))}</b><small>سيظهر المحتوى بعد تفعيل قناة النشر الآمنة.</small></div>`;return;} studentContents=r.data||[]; renderStudentContentList(); }
